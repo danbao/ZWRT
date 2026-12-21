@@ -134,6 +134,7 @@ struct qmesh_node_sim {
 	char     rsp_join_json[1024];
 	char     rsp_gkey_json[256];
 	char     rsp_rpt_json[512];
+	bool     expect_join_reject;
 	bool     done;
 };
 
@@ -201,6 +202,11 @@ static void *qmesh_node_thread(void *arg)
 			     "{\"mac\":\"F8:32:E4:AA:BB:02\",\"model\":\"QWRT-AX1800\","
 			     "\"fwver\":\"R26.12.20\",\"ip\":\"192.168.1.3\","
 			     "\"ch2g\":11,\"ch5g\":149}");
+	if (sim->expect_join_reject) {
+		assert(recv_tlv12_stream(sim->fd, &t, body, sizeof(body), &blen) != 0);
+		sim->done = true;
+		return NULL;
+	}
 	assert(recv_tlv12_stream(sim->fd, &t, body, sizeof(body), &blen) == 0);
 	assert(t == 0x10U);
 	assert(zmesh_ecb256_open_padded(sim->sk, body, blen,
@@ -413,6 +419,34 @@ int main(void)
 	printf("[PASS] Stage Z4 CP-Z4-02 (FG-ZIR-14): UDP 9999 512B IBOX Discovery + 5-Invariant Guards\n");
 
 	/* 3. Full TCP 7788 RSA-2048 + AES-256-ECB + SHA256 Handshake + Join + GKey + STAList + RPT */
+	/* First verify unauthenticated JOIN is rejected when pairing_open == false */
+	hapi.pairing_open = false;
+	{
+		int deny_sv[2];
+		struct qmesh_node_sim deny_sim;
+		pthread_t deny_tid;
+
+		assert(socketpair(AF_UNIX, SOCK_STREAM, 0, deny_sv) == 0);
+		assert(zmesh_aimesh_accept_test_tcp(deny_sv[0], "192.168.1.9") == 0);
+		memset(&deny_sim, 0, sizeof(deny_sim));
+		deny_sim.fd = deny_sv[1];
+		deny_sim.expect_join_reject = true;
+		assert(pthread_create(&deny_tid, NULL, qmesh_node_thread, &deny_sim) == 0);
+		for (tick = 0U; tick < 30U && !deny_sim.done; ++tick) {
+			sleep_ms(5U);
+			hapi.now_ms = zmesh_mono_ms();
+			zmeshd_ir_dispatch_tick(&ir, &hapi, henv.nodes, henv.node_count);
+		}
+		assert(deny_sim.done);
+		(void)pthread_join(deny_tid, NULL);
+		(void)close(deny_sv[1]);
+		assert(deny_sim.rsp_join_json[0] == '\0');
+		assert(strstr(deny_sim.rsp_join_json, "MeshPass#2026") == NULL);
+		printf("[PASS] Stage Z4 Security Gate: Unpaired JOIN rejected when pairing_open=false\n");
+	}
+
+	/* Now open pairing window for legitimate AiMesh join */
+	hapi.pairing_open = true;
 	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, tcp_sv) == 0);
 	assert(zmesh_aimesh_accept_test_tcp(tcp_sv[0], "192.168.1.3") == 0);
 	memset(&sim, 0, sizeof(sim));

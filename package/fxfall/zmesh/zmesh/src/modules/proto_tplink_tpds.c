@@ -141,6 +141,9 @@ struct tp_wsc_sess {
 
 struct tp_global_ctx {
 	bool     keys_ready;
+	bool     salt_ready;
+	uint8_t  token_salt[16];
+	char     fallback_bh_key[17];
 	uint8_t  ucast_key[16];
 	uint8_t  mcast_key[16];
 	uint64_t ucast_pn;
@@ -615,14 +618,34 @@ static void tp_ensure_keys(void)
 }
 
 /* Byte-for-byte identical to zte_mesh_1905.c:699-734 */
+static void tp_ensure_token_salt(void)
+{
+	static const char hex[] = "0123456789abcdef";
+	uint8_t rnd[8];
+	size_t i;
+
+	if (g_tp.salt_ready)
+		return;
+	zmesh_rng_bytes(g_tp.token_salt, sizeof(g_tp.token_salt));
+	zmesh_rng_bytes(rnd, sizeof(rnd));
+	for (i = 0U; i < sizeof(rnd); ++i) {
+		g_tp.fallback_bh_key[i * 2U]      = hex[rnd[i] >> 4];
+		g_tp.fallback_bh_key[i * 2U + 1U] = hex[rnd[i] & 0x0FU];
+	}
+	g_tp.fallback_bh_key[16] = '\0';
+	zmesh_wipe_secret(rnd, sizeof(rnd));
+	g_tp.salt_ready = true;
+}
+
 static void tp_build_identity_token(const struct zmesh_mod_host_api *host,
 				    const char *ssid_opt,
 				    uint8_t tok_out[32])
 {
 	const char *ssid = (ssid_opt && ssid_opt[0] != '\0') ? ssid_opt : NULL;
-	uint8_t seed[64];
+	uint8_t seed[80];
 	size_t slen;
 
+	tp_ensure_token_salt();
 	if (!ssid && host && host->ssid[0] != '\0')
 		ssid = host->ssid;
 	if (!ssid)
@@ -633,8 +656,9 @@ static void tp_build_identity_token(const struct zmesh_mod_host_api *host,
 		slen = 32U;
 	memcpy(seed, "ZWRT-TP-TOKEN!", 14U);
 	memcpy(seed + 14U, host->local_al_mac, 6U);
-	memcpy(seed + 20U, ssid, slen);
-	zmesh_hash256_oneshot(seed, 20U + slen, tok_out);
+	memcpy(seed + 20U, g_tp.token_salt, sizeof(g_tp.token_salt));
+	memcpy(seed + 20U + sizeof(g_tp.token_salt), ssid, slen);
+	zmesh_hash256_oneshot(seed, 20U + sizeof(g_tp.token_salt) + slen, tok_out);
 	zmesh_wipe_secret(seed, sizeof(seed));
 }
 
@@ -1375,9 +1399,10 @@ static bool tp_wsc_put_m8_credential(const struct zmesh_mod_host_api *host,
 	};
 	uint8_t mid_buf[9], tp_v1[25], tp_tok[42], tp_cap[16];
 	char bh_ssid[9];
+	tp_ensure_token_salt();
 	const char *ssid = (host->ssid[0] != '\0') ? host->ssid : "ZWRT";
 	const char *bh_key = (!(host->akm_mask & 0x04U) && strlen(host->passphrase) >= 8U)
-			     ? host->passphrase : "ZWRT666E12345678";
+			     ? host->passphrase : g_tp.fallback_bh_key;
 	size_t coff = 0U, mod_payload_len, uncomp_len, lzma_len, cfg_blob_len;
 	uint32_t pkr_crc;
 	int jn;
@@ -1514,6 +1539,18 @@ static void tp_handle_wsc_m1(const struct zmesh_mod_host_api *host,
 	size_t off = 0U, moff = 0U;
 	struct tp_wsc_sess *s;
 	uint64_t now_ms = tp_now_ms(host);
+
+	/* Enforce pairing window unless peer is already enrolled and not unbound */
+	{
+		const uint8_t *peer_id = (al_mac && !zmesh_mac_is_zero(al_mac)) ? al_mac : src_mac;
+		struct zmesh_node_ir *existing = host->find_node ? host->find_node(host->host_ctx, peer_id) : NULL;
+		bool unbound = host->is_node_unbound && host->is_node_unbound(host->host_ctx, peer_id);
+
+		if (unbound && !host->pairing_open)
+			return;
+		if (!host->pairing_open && !(existing && existing->encrypted_ready))
+			return;
+	}
 
 	while (off + 4U <= m1_len) {
 		uint16_t attr = tp_rd_be16(m1 + off);
@@ -3895,8 +3932,11 @@ static int tplink_on_rx_cmdu(const struct zmesh_mod_host_api *host,
 					g_rx_dec_buf, sizeof(g_rx_dec_buf),
 					&dec_len, &rx_pn)) {
 			peer = tp_find_peer(src_mac, src_mac);
-			if (peer)
+			if (peer) {
+				if (peer->rx_pn > 0U && rx_pn <= peer->rx_pn)
+					return 1;
 				peer->rx_pn = rx_pn;
+			}
 			return tp_process_tlvs(host, src_mac, msg_type, mid, flags,
 					       g_rx_dec_buf, dec_len, true);
 		}

@@ -1039,14 +1039,37 @@ static int handle_tcp_cm_tlv(struct aimesh_runtime *am,
 			}
 		}
 
-		if (!zmesh_mac_is_zero(c->peer_mac)) {
-			if (host->is_node_unbound &&
-			    host->is_node_unbound(host->host_ctx, c->peer_mac) &&
-			    !host->pairing_open) {
+		{
+			bool need_auth = (tlv_type == CM_TLV_REQ_JOIN ||
+					  tlv_type == CM_TLV_REQ_GKEY ||
+					  tlv_type == CM_TLV_REQ_RPT);
+			bool peer_authorized = false;
+			struct zmesh_node_ir *existing = NULL;
+
+			if (!zmesh_mac_is_zero(c->peer_mac)) {
+				if (host->is_node_unbound &&
+				    host->is_node_unbound(host->host_ctx, c->peer_mac) &&
+				    !host->pairing_open) {
+					zmesh_wipe_secret(jbuf, AIMESH_MAX_TLV_BODY + 1U);
+					free(jbuf);
+					free(resp_json);
+					return -1;
+				}
+				if (host->find_node)
+					existing = host->find_node(host->host_ctx, c->peer_mac);
+				if (existing && existing->encrypted_ready)
+					peer_authorized = true;
+			}
+			if (need_auth && (zmesh_mac_is_zero(c->peer_mac) ||
+					  (!peer_authorized && !host->pairing_open))) {
+				zmesh_wipe_secret(jbuf, AIMESH_MAX_TLV_BODY + 1U);
 				free(jbuf);
 				free(resp_json);
 				return -1;
 			}
+		}
+
+		if (!zmesh_mac_is_zero(c->peer_mac)) {
 			if (host->find_or_add_node)
 				nd = host->find_or_add_node(host->host_ctx, c->peer_mac, "aimesh");
 			sess = find_or_alloc_sess(am, c->peer_mac);

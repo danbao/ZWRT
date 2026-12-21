@@ -2432,14 +2432,19 @@ int main(int argc, char **argv)
 			(void)snprintf(st->bridge, sizeof(st->bridge), "%s", argv[++i]);
 		else if (strcmp(argv[i], "--ssid") == 0 && i + 1 < argc)
 			(void)snprintf(st->intent.ssid, sizeof(st->intent.ssid), "%s", argv[++i]);
-		else if (strcmp(argv[i], "--psk") == 0 && i + 1 < argc)
-			(void)snprintf(st->intent.passphrase, sizeof(st->intent.passphrase), "%s", argv[++i]);
-		else if (strcmp(argv[i], "--encryption") == 0 && i + 1 < argc)
+		else if (strcmp(argv[i], "--psk") == 0 && i + 1 < argc) {
+			++i;
+			(void)snprintf(st->intent.passphrase, sizeof(st->intent.passphrase), "%s", argv[i]);
+			memset(argv[i], '*', strlen(argv[i]));
+		} else if (strcmp(argv[i], "--encryption") == 0 && i + 1 < argc)
 			st->intent.akm_mask = parse_encryption_akm(argv[++i]);
 		else if (strcmp(argv[i], "--ubus-user") == 0 && i + 1 < argc)
 			(void)snprintf(st->default_user, sizeof(st->default_user), "%s", argv[++i]);
-		else if (strcmp(argv[i], "--ubus-pass") == 0 && i + 1 < argc)
-			(void)snprintf(st->default_pass, sizeof(st->default_pass), "%s", argv[++i]);
+		else if (strcmp(argv[i], "--ubus-pass") == 0 && i + 1 < argc) {
+			++i;
+			(void)snprintf(st->default_pass, sizeof(st->default_pass), "%s", argv[i]);
+			memset(argv[i], '*', strlen(argv[i]));
+		}
 		else if (strcmp(argv[i], "--udp-port") == 0 && i + 1 < argc)
 			st->udp_port = (uint16_t)atoi(argv[++i]);
 		else if (strcmp(argv[i], "--role") == 0 && i + 1 < argc) {
@@ -2459,6 +2464,24 @@ int main(int argc, char **argv)
 			zmeshd_ir_destroy(&st->ir);
 			free(st);
 			return 2;
+		}
+	}
+
+	/* Load secrets from 0600 JSON config when omitted from CLI argv */
+	if (st->conf_path[0] != '\0') {
+		FILE *cfp = fopen(st->conf_path, "r");
+		if (cfp) {
+			char cbuf[2048];
+			size_t cn = fread(cbuf, 1U, sizeof(cbuf) - 1U, cfp);
+			fclose(cfp);
+			cbuf[cn] = '\0';
+			if (st->intent.passphrase[0] == '\0')
+				(void)json_get_str(cbuf, "passphrase", st->intent.passphrase,
+						   sizeof(st->intent.passphrase));
+			if (st->default_pass[0] == '\0')
+				(void)json_get_str(cbuf, "ubus_pass", st->default_pass,
+						   sizeof(st->default_pass));
+			zmesh_wipe_secret(cbuf, sizeof(cbuf));
 		}
 	}
 

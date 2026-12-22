@@ -511,6 +511,13 @@ static int cmd_calibrate_bin_ex(const char *blob_path, int bus, bool force,
 			nread);
 		return 1;
 	}
+	if ((blob[0] == 0x1bU && blob[1] == 0xfcU) ||
+	    (blob[0] == 0xfcU && blob[1] == 0x1bU)) {
+		fprintf(stderr,
+			"zte-ponctl: refusing %s (Wave600 WLAN CIS caldata, not BOSA blob)\n",
+			blob_path);
+		return 1;
+	}
 
 	actual_crc = ieee_crc32_le(blob, 1024U);
 	gn28l97_blob = memcmp(blob + 0x28, "GN28L97", 7U) == 0;

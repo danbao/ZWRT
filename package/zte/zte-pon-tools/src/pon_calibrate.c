@@ -533,6 +533,8 @@ static bool find_bin_calib_file(const char *dir, bool want_epon, bool exact_only
 			size_t nl = strlen(de->d_name);
 			if (nl < 5 || strcasecmp(de->d_name + nl - 4, ".bin") != 0)
 				continue;
+			if (str_contains_ci(de->d_name, "wlan"))
+				continue;
 			char fp[600];
 			struct stat sb;
 			int fn = snprintf(fp, sizeof(fp), "%s/%s", sdir, de->d_name);
@@ -541,6 +543,16 @@ static bool find_bin_calib_file(const char *dir, bool want_epon, bool exact_only
 			if (stat(fp, &sb) == 0 && S_ISREG(sb.st_mode) &&
 			    (sb.st_size == 1028 || sb.st_size == 1024) &&
 			    bin_file_matches_chip_filter(fp, filt)) {
+				uint8_t magic[2] = { 0 };
+				FILE *mf = fopen(fp, "rb");
+				if (mf) {
+					size_t mr = fread(magic, 1, 2, mf);
+					fclose(mf);
+					if (mr == 2 &&
+					    ((magic[0] == 0x1bU && magic[1] == 0xfcU) ||
+					     (magic[0] == 0xfcU && magic[1] == 0x1bU)))
+						continue;
+				}
 				if (str_contains_ci(de->d_name, pref_tag)) {
 					memcpy(out_path, fp, (size_t)fn + 1U);
 					closedir(d);
@@ -1443,6 +1455,11 @@ static bool probe_live_bosa_i2c(int bus, int *chip_sel_out, int *mcu_mode_out)
 			if (bosa_select_page(fd, bus, 0x81U, 5000U) == 0 &&
 			    bosa_read(fd, bus, 0x51U, 0x89U, &v, 1U) == 0)
 				mcu = (v & 0x01U) ? 1 : 0;
+		} else if (memcmp(id, "GN28L96", 7U) == 0) {
+			sel = 4; /* GN28L96 (ASCII ID, verified from OEM GN28L96.ko) */
+			if (bosa_select_page(fd, bus, 0x81U, 5000U) == 0 &&
+			    bosa_read(fd, bus, 0x51U, 0x89U, &v, 1U) == 0)
+				mcu = (v & 0x01U) ? 1 : 0;
 		}
 	}
 
@@ -1468,6 +1485,28 @@ static bool probe_live_bosa_i2c(int bus, int *chip_sel_out, int *mcu_mode_out)
 			if (bosa_select_page(fd, bus, 0x80U, 5000U) == 0 &&
 			    bosa_read(fd, bus, 0x51U, 0xfeU, &v, 1U) == 0)
 				mcu = ((v & 0xf0U) == 0xf0U) ? 1 : 0;
+		}
+	}
+	if (sel < 0) {
+		/* Read-only SFF-8472 A0h (0x50:0x28) Vendor PN fallback for
+		 * self-contained BOSA modules when Page 0xff is zero/locked. */
+		uint8_t pn[16] = { 0 };
+		uint8_t ddm[4] = { 0 };
+		if (bosa_read(fd, bus, 0x50U, 0x28U, pn, 16U) == 0 &&
+		    bosa_select_page(fd, bus, 0x00U, 5000U) == 0 &&
+		    bosa_read(fd, bus, 0x51U, 0x60U, ddm, 4U) == 0 &&
+		    !bytes_all_zero(ddm, 4U) &&
+		    !(ddm[0] == 0xffU && ddm[1] == 0xffU && ddm[2] == 0xffU && ddm[3] == 0xffU)) {
+			if (memcmp(pn, "GN28L97", 7U) == 0) {
+				sel = 3;
+				mcu = 0;
+			} else if (memcmp(pn, "GN28L96", 7U) == 0) {
+				sel = 4;
+				mcu = 0;
+			} else if (memcmp(pn, "GN28L95", 7U) == 0) {
+				sel = 1;
+				mcu = 0;
+			}
 		}
 	}
 

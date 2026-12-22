@@ -1,8 +1,8 @@
-# 刷机安全须知、五种分区方案与 32 款机型刷机总表
+# 刷机安全须知、五种分区方案与 33 款机型刷机总表
 
 **简体中文** | [English](README.en.md) · [返回项目首页](../../README.md) · [文档目录](../README.md)
 
-本目录汇总 ZWRT 当前支持的全部 **32 款机型** 的 **TTL 串口防变砖注意事项、五种引导/分区方案对比及单机型刷机教程**。
+本目录汇总 ZWRT 当前支持的全部 **33 款机型** 的 **TTL 串口防变砖注意事项、五种引导/分区方案对比及单机型刷机教程**。
 
 > [!WARNING]
 > **刷机前必读五条安全红线**
@@ -26,9 +26,9 @@
 
 ---
 
-## 二、32 款机型刷机教程索引
+## 二、33 款机型刷机教程索引
 
-> 状态标识：<kbd>🟢 已验证</kbd>（13 款） · <kbd>🟡 部分可用</kbd>（6 款） · <kbd>🔵 测试中</kbd>（7 款） · <kbd>🧪 仅内存版</kbd>（6 款）
+> 状态标识：<kbd>🟢 已验证</kbd>（13 款） · <kbd>🟡 部分可用</kbd>（7 款） · <kbd>🔵 测试中</kbd>（7 款） · <kbd>🧪 仅内存版</kbd>（6 款）
 
 ### 1. 无线 / 有线路由器（3 款，无光纤口）
 
@@ -55,7 +55,7 @@
 | **中兴 ZXHN F7015UV3b** *(联通 `vid=80`)* | `zte_f7015uv3b` | <kbd>🔵 测试中</kbd> | `nand-ubi` 需改 env (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-f7015uv3b.md](ttl-flash-f7015uv3b.md) |
 | **星网锐捷 STAR SG651H** | `star_sg651h` | <kbd>🧪 仅内存版</kbd> | TFTP 内存引导（全闪存分区只读保护） | 仅 `initramfs.itb` | 下方第三节通用 TFTP 内存启动步骤 |
 
-### 3. Wi-Fi 6 / Wi-Fi 7 光猫与 FTTR 主网关（16 款，含 `ZX279133` 与 `ZX279132`）
+### 3. Wi-Fi 6 / Wi-Fi 7 光猫与 FTTR 主网关（17 款，含 `ZX279133` 与 `ZX279132`）
 
 | 机型 | Profile 名称 | 状态 | 分区 / 引导方案 | 默认固件产物 | 刷机教程 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -66,6 +66,7 @@
 | **中兴 ZXHN F7615MV30** *(移动 `vid=83`)* | `zte_f7615mv30` | <kbd>🟢 已验证</kbd> | `nand-ubi` 需改 env (`16M @0x1700000 + 217M UBI`) | `sysupgrade.bin` + `initramfs.itb` | 同系参考 [ttl-flash-f7615mv3.md](ttl-flash-f7615mv3.md)（无尾部 BBT 分区） |
 | **中兴 ZXHN G7715V5** *(移动 Wi-Fi 7 FTTR)* | `zte_g7715v5` | <kbd>🟡 部分可用</kbd> | `nand-ubi` 需改 env (`16M @0x1700000 + 217M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-g7715v5.md](ttl-flash-g7715v5.md) |
 | **中兴 ZXHN HX5-FM1Pro** *(`ZX279132` 移动 `vid=155`)* | `zte_hx5_fm1pro` | <kbd>🟡 部分可用</kbd> | 64-bit FIT `conf@132SG` (`40M @0x1700000 + 192M UBI`) | `sysupgrade.bin` + `initramfs.itb` | 需配合 BootWeb 或兼容引导器启动 |
+| **中兴 ZXHN F7607P** *(`ZX279132` `vid=15`)* | `zte_f7607p` | <kbd>🟡 部分可用</kbd> | 64-bit FIT `conf@132SG`（pure-UBI `193M @0x3e00000`，`middle`/`oem_kernel1` RO） | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-f7607p.md](ttl-flash-f7607p.md) |
 | **中兴 ZXHN G7615** *(`ZX279132` 联通/电信/移动)* | `zte_g7615` | <kbd>🔵 测试中</kbd> | Syzygy `prod-single-104` (`12M + 104M + 125M`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-g7615.md](ttl-flash-g7615.md) |
 | **中兴 ZXHN G7615V2** *(联通 FTTR `vid=77`)* | `zte_g7615v2` | <kbd>🔵 测试中</kbd> | `nand-ubi` 需改 env (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-g7615v2.md](ttl-flash-g7615v2.md) |
 | **中兴 ZXHN F7615UV3b** *(联通 FTTR `vid=63`)* | `zte_f7615uv3b` | <kbd>🔵 测试中</kbd> | `nand-ubi` 需改 env (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-f7615uv3b.md](ttl-flash-f7615uv3b.md) |

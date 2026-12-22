@@ -1,8 +1,8 @@
-# Flashing Safety Rules, Partition Schemes & 32-Board Index
+# Flashing Safety Rules, Partition Schemes & 33-Board Index
 
 [简体中文](README.md) | **English** · [Back to Project Root](../../README.en.md) · [Documentation](../README.en.md)
 
-This directory covers **UART-TTL safety precautions, the five bootloader/partition schemes, and per-board flashing guides** for all **32 supported boards**.
+This directory covers **UART-TTL safety precautions, the five bootloader/partition schemes, and per-board flashing guides** for all **33 supported boards**.
 
 > [!WARNING]
 > **Five Mandatory Safety Rules Before Flashing**
@@ -26,9 +26,9 @@ This directory covers **UART-TTL safety precautions, the five bootloader/partiti
 
 ---
 
-## 2. 32-Board Flashing Index
+## 2. 33-Board Flashing Index
 
-> Status badges: <kbd>🟢 Verified</kbd> (13) · <kbd>🟡 Partial</kbd> (6) · <kbd>🔵 Testing</kbd> (7) · <kbd>🧪 RAM-only</kbd> (6)
+> Status badges: <kbd>🟢 Verified</kbd> (13) · <kbd>🟡 Partial</kbd> (7) · <kbd>🔵 Testing</kbd> (7) · <kbd>🧪 RAM-only</kbd> (6)
 
 ### 2.1 Ethernet & Wi-Fi 7 Routers (3 Boards, No Fiber Port)
 
@@ -55,7 +55,7 @@ This directory covers **UART-TTL safety precautions, the five bootloader/partiti
 | **ZTE ZXHN F7015UV3b** *(CU `vid=80`)* | `zte_f7015uv3b` | <kbd>🔵 Testing</kbd> | `nand-ubi` env-switch (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-f7015uv3b.md](ttl-flash-f7015uv3b.md) |
 | **STAR SG651H** | `star_sg651h` | <kbd>🧪 RAM-only</kbd> | TFTP RAM boot (all MTD partitions kept RO) | `initramfs.itb` only | Section 3 generic TFTP RAM boot |
 
-### 2.3 Wi-Fi 6 / Wi-Fi 7 PON & FTTR Gateways (16 Boards, `ZX279133` & `ZX279132`)
+### 2.3 Wi-Fi 6 / Wi-Fi 7 PON & FTTR Gateways (17 Boards, `ZX279133` & `ZX279132`)
 
 | Model | Target Profile | Status | Flash / Boot Scheme | Default Artifacts | Guide |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -66,6 +66,7 @@ This directory covers **UART-TTL safety precautions, the five bootloader/partiti
 | **ZTE ZXHN F7615MV30** *(CMCC `vid=83`)* | `zte_f7615mv30` | <kbd>🟢 Verified</kbd> | `nand-ubi` env-switch (`16M @0x1700000 + 217M UBI`) | `sysupgrade.bin` + `initramfs.itb` | Sister flow: [ttl-flash-f7615mv3.md](ttl-flash-f7615mv3.md) (no trailing BBT partition) |
 | **ZTE ZXHN G7715V5** *(CMCC Wi-Fi 7 FTTR)* | `zte_g7715v5` | <kbd>🟡 Partial</kbd> | `nand-ubi` env-switch (`16M @0x1700000 + 217M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-g7715v5.md](ttl-flash-g7715v5.md) |
 | **ZTE ZXHN HX5-FM1Pro** *(`ZX279132` CMCC `vid=155`)* | `zte_hx5_fm1pro` | <kbd>🟡 Partial</kbd> | 64-bit FIT `conf@132SG` (`40M @0x1700000 + 192M UBI`) | `sysupgrade.bin` + `initramfs.itb` | BootWeb / compatible unsigned-FIT loader |
+| **ZTE ZXHN F7607P** *(`ZX279132` `vid=15`)* | `zte_f7607p` | <kbd>🟡 Partial</kbd> | 64-bit FIT `conf@132SG` (pure-UBI `193M @0x3e00000`, `middle`/`oem_kernel1` RO) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-f7607p.md](ttl-flash-f7607p.md) |
 | **ZTE ZXHN G7615** *(`ZX279132` CU/CT/CMCC)* | `zte_g7615` | <kbd>🔵 Testing</kbd> | Syzygy `prod-single-104` (`12M + 104M + 125M`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-g7615.md](ttl-flash-g7615.md) |
 | **ZTE ZXHN G7615V2** *(CU FTTR `vid=77`)* | `zte_g7615v2` | <kbd>🔵 Testing</kbd> | `nand-ubi` env-switch (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-g7615v2.md](ttl-flash-g7615v2.md) |
 | **ZTE ZXHN F7615UV3b** *(CU FTTR `vid=63`)* | `zte_f7615uv3b` | <kbd>🔵 Testing</kbd> | `nand-ubi` env-switch (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-f7615uv3b.md](ttl-flash-f7615uv3b.md) |

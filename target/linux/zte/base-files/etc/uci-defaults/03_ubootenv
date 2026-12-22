@@ -17,4 +17,18 @@ case "$(cat /proc/device-tree/compatible 2>/dev/null | tr '\0' '\n')" in
 	config_load ubootenv
 	config_foreach ubootenv_add_app_config ubootenv
 	;;
+*zte,f7607p*|*zte,zxhn-f7607p*)
+	# F7607P: U-Boot env at 0x180000 (128 KiB, 4 eraseblocks 0x180000..0x200000)
+	# inside read-only MTD "u-boot" (mtd0). Read-only fw_printenv only.
+	command -v ubootenv_add_uci_config >/dev/null 2>&1 || exit 0
+	[ -e /etc/config/ubootenv ] || : > /etc/config/ubootenv
+	[ -e /etc/fw_env.config ] || : > /etc/fw_env.config
+	env_mtd="$(find_mtd_part u-boot 2>/dev/null)"
+	env_mtd="${env_mtd:+/dev/mtd${env_mtd#/dev/mtdblock}}"
+	if [ -n "$env_mtd" ] && ! uci -q get ubootenv.@ubootenv[0] >/dev/null 2>&1; then
+		ubootenv_add_uci_config "$env_mtd" "0x180000" "0x20000" "0x20000" "4"
+	fi
+	config_load ubootenv
+	config_foreach ubootenv_add_app_config ubootenv
+	;;
 esac

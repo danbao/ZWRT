@@ -1,0 +1,63 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Bind green:wlan shift-register/panel LED to an active wave600 AP netdev
+# (phy*-ap* / wlan*) since wave600 is pure cfg80211 without mac80211 phy0tpt.
+
+[ "$ACTION" = "add" ] || [ "$ACTION" = "remove" ] || exit 0
+case "$INTERFACE" in
+phy*-ap*|wlan*) ;;
+*) exit 0 ;;
+esac
+
+[ -e /var/run/zte-leds-muted ] && exit 0
+
+led_dir="/sys/class/leds/green:wlan"
+[ -d "$led_dir" ] || exit 0
+
+if uci -q show system 2>/dev/null | grep -q "sysfs='green:wlan'"; then
+	exit 0
+fi
+
+is_wave600_netdev() {
+	local ifname="$1"
+	local vendor device
+	[ -r "/sys/class/net/$ifname/device/vendor" ] || return 1
+	[ -r "/sys/class/net/$ifname/device/device" ] || return 1
+	read -r vendor < "/sys/class/net/$ifname/device/vendor" 2>/dev/null || return 1
+	read -r device < "/sys/class/net/$ifname/device/device" 2>/dev/null || return 1
+	case "$vendor:$device" in
+	0x8086:0x09d0|0x1bef:0x09d0) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
+if [ "$ACTION" = "add" ]; then
+	is_wave600_netdev "$INTERFACE" || exit 0
+fi
+
+chosen=""
+for d in /sys/class/net/phy*-ap* /sys/class/net/wlan*; do
+	[ -e "$d" ] || continue
+	name="${d##*/}"
+	if [ "$ACTION" = "remove" ] && [ "$name" = "$INTERFACE" ]; then
+		continue
+	fi
+	is_wave600_netdev "$name" || continue
+	chosen="$name"
+	break
+done
+
+if [ -n "$chosen" ]; then
+	echo netdev > "$led_dir/trigger" 2>/dev/null || exit 0
+	[ -w "$led_dir/device_name" ] && echo "$chosen" > "$led_dir/device_name" 2>/dev/null
+	[ -w "$led_dir/link" ] && echo 1 > "$led_dir/link" 2>/dev/null
+	[ -w "$led_dir/tx" ] && echo 1 > "$led_dir/tx" 2>/dev/null
+	[ -w "$led_dir/rx" ] && echo 1 > "$led_dir/rx" 2>/dev/null
+elif [ "$ACTION" = "remove" ]; then
+	cur_dev=""
+	[ -r "$led_dir/device_name" ] && read -r cur_dev < "$led_dir/device_name" 2>/dev/null || true
+	[ "$cur_dev" = "$INTERFACE" ] || exit 0
+	echo none > "$led_dir/trigger" 2>/dev/null || exit 0
+	echo 0 > "$led_dir/brightness" 2>/dev/null || true
+fi
+exit 0

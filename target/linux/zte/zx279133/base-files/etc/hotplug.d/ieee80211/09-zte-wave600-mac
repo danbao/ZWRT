@@ -1,0 +1,119 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Per-unit dual-MAC seeding (macaddr_base) and safe initial regulatory/width
+# defaults for Intel/MaxLinear WAV654 (wave600) PCIe radios on ZTE ZX279132/133.
+# Runs at 09-* before 10-wifi-detect so first-boot wireless configuration sees
+# unique locally-administered MACs derived read-only from factory param tags.
+
+[ "$ACTION" = "add" ] && [ -n "$DEVPATH" ] || exit 0
+[ -r "/sys/$DEVPATH/device/vendor" ] && [ -r "/sys/$DEVPATH/device/device" ] || exit 0
+
+read -r pci_vendor < "/sys/$DEVPATH/device/vendor" 2>/dev/null || exit 0
+read -r pci_device < "/sys/$DEVPATH/device/device" 2>/dev/null || exit 0
+case "$pci_vendor:$pci_device" in
+0x8086:0x09d0|0x1bef:0x09d0) ;;
+*) exit 0 ;;
+esac
+
+lock_dir="/tmp/zte-wave600-mac.lock"
+tries=0
+while ! mkdir "$lock_dir" 2>/dev/null; do
+	tries=$((tries + 1))
+	[ "$tries" -ge 30 ] && exit 0
+	sleep 1
+done
+trap 'rmdir "$lock_dir" 2>/dev/null' EXIT INT TERM
+
+. /lib/functions.sh
+. /lib/functions/system.sh
+
+[ -s /etc/board.json ] && /sbin/wifi config
+
+dev_real="$(readlink -f "/sys/$DEVPATH/device" 2>/dev/null)"
+[ -n "$dev_real" ] || exit 0
+bdf="${dev_real##*/}"
+
+normalize_valid_mac() {
+	local cand
+	cand="$(macaddr_canonicalize "$1" 2>/dev/null)"
+	case "$cand" in
+	''|00:00:00:00:00:00|ff:ff:ff:ff:ff:ff) return 1 ;;
+	esac
+	echo "$cand"
+}
+
+factory_mac=""
+if [ -x /usr/sbin/zte-ponctl ]; then
+	factory_mac="$(normalize_valid_mac "$(/usr/sbin/zte-ponctl factory 2>/dev/null | sed -n 's/^mac=//p')")" || factory_mac=""
+fi
+if [ -z "$factory_mac" ]; then
+	for mac_src in /sys/class/net/br-lan/address /sys/class/net/pon/address /sys/class/net/lan1/address; do
+		[ -r "$mac_src" ] || continue
+		read -r raw_mac < "$mac_src" 2>/dev/null || continue
+		factory_mac="$(normalize_valid_mac "$raw_mac")" && break
+		factory_mac=""
+	done
+fi
+
+changed=0
+
+seed_wave600_radio() {
+	local sec="$1" path phy rpath band existing htmode chan country seeded offset mac
+
+	config_get path "$sec" path
+	if [ -n "$path" ]; then
+		case "$path" in
+		*"$bdf"|*"$bdf+"[0-9]*) ;;
+		*) return 0 ;;
+		esac
+	else
+		config_get phy "$sec" phy
+		[ -n "$phy" ] || return 0
+		rpath="$(readlink -f "/sys/class/ieee80211/$phy/device" 2>/dev/null)"
+		[ "$rpath" = "$dev_real" ] || return 0
+	fi
+
+	config_get band "$sec" band
+	config_get existing "$sec" macaddr_base
+	if [ -z "$existing" ] && [ -n "$factory_mac" ]; then
+		case "$band" in
+		2g) offset=16 ;;
+		5g) offset=32 ;;
+		*) offset="" ;;
+		esac
+		if [ -n "$offset" ]; then
+			mac="$(macaddr_unsetbit_mc "$(macaddr_setbit_la "$(macaddr_add "$factory_mac" "$offset")")")"
+			if [ -n "$mac" ] && uci -q set "wireless.$sec.macaddr_base=$mac"; then
+				changed=1
+			fi
+		fi
+	fi
+
+	config_get seeded "$sec" zte_defaults_seeded
+	if [ "$seeded" != "1" ]; then
+		config_get country "$sec" country
+		if [ -z "$country" ] || [ "$country" = "00" ]; then
+			uci -q set "wireless.$sec.country=CN" && changed=1
+		fi
+
+		config_get htmode "$sec" htmode
+		config_get chan "$sec" channel
+		if [ "$band" = "2g" ]; then
+			[ -n "$htmode" ] || { uci -q set "wireless.$sec.htmode=HE20" && changed=1; }
+			if [ -z "$chan" ] || [ "$chan" = "auto" ]; then
+				uci -q set "wireless.$sec.channel=6" && changed=1
+			fi
+		elif [ "$band" = "5g" ]; then
+			[ -n "$htmode" ] || { uci -q set "wireless.$sec.htmode=HE80" && changed=1; }
+			if [ -z "$chan" ] || [ "$chan" = "auto" ]; then
+				uci -q set "wireless.$sec.channel=40" && changed=1
+			fi
+		fi
+
+		uci -q set "wireless.$sec.zte_defaults_seeded=1" && changed=1
+	fi
+}
+
+config_load wireless && config_foreach seed_wave600_radio wifi-device
+[ "$changed" = "0" ] || uci -q commit wireless
+exit 0

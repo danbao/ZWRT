@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config WAVE600_WIFI
+	tristate "Intel/MaxLinear Wave600 / WAV654 Wi-Fi 6 support"
+	depends on PCI && CFG80211
+	help
+	  Clean modern driver for Intel / MaxLinear Wave600 (WAV654) 802.11ax
+	  wireless chipsets. Experimental Gen6B (wrx_600b) bring-up defaults
+	  to pure software rings (DATA_PATH_MODE_DC_NONE) without Lantiq DCDP.
+
+config WAVE600_GRX500_DCDP
+	bool "Enable Lantiq GRX500 DirectConnect (DC_MODE_0) offload"
+	depends on WAVE600_WIFI && SOC_GRX500
+	default n
+	help
+	  Enable GRX500 CBM/DCDP hardware data-path offload (DC_MODE_0).
+	  Leave disabled on non-GRX500 platforms (e.g. ZX279132/ZX279133) to
+	  build standalone with DATA_PATH_MODE_DC_NONE software rings.

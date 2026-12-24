@@ -1,0 +1,394 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/*
+ * Draft Wired-Base Device Tree for ZTE ZXHN F7607P
+ * (project-132SG, product_vid=15; OEM vid=15/37/65/69, F4607P sibling vid=19)
+ *
+ * Derived from extracted OEM UNI V2.0.6P1N2 & CT V2.0.0P1N11 firmware
+ * (identical fdt@132SG DTB and identical vmlinux GPIO/LED/key tables),
+ * cross-checked against ZWRT zx279132-zte-g7615{,a}.dts and
+ * zx279132-zte-hx5-fm1pro.dts:
+ *  - SoC:      ZTE ZXIC ZX279132 (ZX279132s Secure Boot, 4x Cortex-A53 @ 1.1 GHz)
+ *  - Memory:   512 MiB DDR3 @ 0x80000000 (NT5CC256M16ER-EK):
+ *                * 0x8f800000..0x8fa00000  ipsec_reserved   2 MiB (BTTL SEC)
+ *                * 0x9ef80000..0xa0000000  secmon_reserved 16.5 MiB (EL3 patch=9ef80000)
+ *                * woe_ddr_reserved omitted in wired-only base (+32 MiB free RAM)
+ *  - Flash:    256 MiB Micron MT29F2G01ABAGDWB SPI-NAND on &spifc (-1 MiB offset
+ *              shift vs G7615/HX5-FM1Pro because F7607P uses a 2 MiB u-boot):
+ *              0x00000000..0x00200000   2 MiB  u-boot         (mtd1, RO; env @ 0x180000)
+ *              0x00200000..0x00400000   2 MiB  others         (mtd2, RO)
+ *              0x00400000..0x00600000   2 MiB  parameter tags (mtd3, RO)
+ *              0x00600000..0x00800000   2 MiB  wlan           (mtd4, RO; WAV654 cal)
+ *              0x00800000..0x01000000   8 MiB  usercfg        (mtd5, RO)
+ *              0x01000000..0x01600000   6 MiB  middle         (mtd6, RO; CU/CT preplugin/dbus)
+ *              0x01600000..0x03e00000  40 MiB  kernel         (mtd7, 64-bit FIT conf@132SG)
+ *              0x03e00000..0x0ff00000 193 MiB  ubi            (mtd8, linux,ubi)
+ *              0x0ff00000..0x10000000   1 MiB  bbt_reserved   (mtd9, RO; NAND BBT guard)
+ *              WARNING: OEM u-boot enforces RSA Secure Boot verification on
+ *              kernel1/kernel2 and is bound per unit. Never flash another unit's
+ *              u-boot, and do not flash sysupgrade.bin until boot flow is proven
+ *              safely. Test initramfs via TTL/U-Boot RAM load first.
+ *  - Ethernet: 1x 2.5GbE Realtek RTL8221B (C45 @ MDIO0 PHY 1, verified from
+ *              rlt8226b.ko:MmdPhyRead + r8226b_phy_dev; reset on gpio4.7 / GPIO 71
+ *              left released high by U-Boot to avoid renegotiation drops)
+ *              3x 1GbE   Internal GE PHYs 0xb..0xd (@ MDIO0 -> SMAC1..3 -> lan2..lan4)
+ *  - Optical:  Semtech GN28L95/GN28L97 upstream PON on &i2c0 (p0-7/p0-8; OEM
+ *              bspdriver.ko:i2c_setup forces OPTICAL_BUS_ID=0 at runtime, so
+ *              &i2c1 stays disabled and p0-9/p0-10 remain untouched for A53 Buck PWM).
+ *              txp-gpios = gpio2.2 (GPIO 34, active-low),
+ *              opsd-gpios = gpio2.1 (GPIO 33, active-low).
+ *              CRITICAL: OEM vmlinux assigns GPIO 28 (p2-3, gpio1.12) to
+ *              BSP_PLL_RST_N (external clock chip @ i2c0 0x7c) and GPIO 31
+ *              (p2-6, gpio1.15) to PON_BEN. Inherited pon_ben_pins (p2-3) are
+ *              deleted here pending live hardware verification.
+ *  - USB:      1x USB 2.0 host port (&usb2 @ 0x15008000 enabled, matching OEM
+ *              fdt@132SG; &usb3 @ 0x15010000 disabled). Verify DMA coherency on
+ *              live hardware (OEM sets dma-coherent on 15008000).
+ *  - Wi-Fi:    Intel/MaxLinear WAV654 (Gen6B, wrx_600b) on PCIe0 Gen2 (disabled
+ *              in wired base; WLAN_RESET=gpio1.9/25, FEM_5V_EN=gpio2.3/35).
+ *  - Mini-OLT: Xilinx Artix-7 XC7A100T (IDCODE 0x03631093) + GPON SFP omitted in
+ *              wired base (FPGA_CFG_DATA=22, CLK=24, DONE=62, PROG_B=63, RST_N=66).
+ *  - Zigbee:   Silicon Labs EFR32MG21 omitted (serial1@10d0e000 not yet in
+ *              zx279132.dtsi; UPDATE_ZIG=gpio3.5/53, ZIG_RST=gpio3.6/54).
+ *  - Front UI: 16-bit LSB-first shift-register LEDs via zte,zx279133-led-sr
+ *              (ex_gpio.ko pins 47..51, clear of &spifc pins 52..57) +
+ *              3x active-low GPIO keys (reset=26, wlan=68, wps=69).
+ */
+/dts-v1/;
+
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/leds/common.h>
+#include "zx279132-xgpon-onu.dtsi"
+
+/ {
+	model = "ZTE ZXHN F7607P";
+	/*
+	 * Keep disjoint from zte,g7615 / zte,hx5-fm1pro so 3 MiB u-boot images
+	 * cannot be cross-flashed onto F7607P's 2 MiB u-boot layout.
+	 */
+	compatible = "zte,f7607p", "zte,zxhn-f7607p", "zte,zx279132";
+
+	aliases {
+		led-boot = &led_power;
+		led-failsafe = &led_power;
+		led-running = &led_power;
+		led-upgrade = &led_power;
+	};
+
+	soc {
+		/*
+		 * Fallback metadata for zte-pon-tools (product_vid=15 / 0x0f).
+		 * Keep vendor-neutral so BOSA auto-detection stays authoritative.
+		 */
+		bdinfo@0 {
+			compatible = "zxic,zx279133-board", "zxic,zx-board";
+			board_info_id = <0x0f>;
+			board_info_name = "F7607P", "V2.0";
+			outerphy_desc_name = "", "phy_RTL8226", "";
+		};
+	};
+
+	/*
+	 * Front-panel 16-bit active-low LSB-first shift-register LEDs verified
+	 * from OEM ex_gpio.ko and vmlinux GPIO table (bit = gpio - 96):
+	 *   - LED_RST  = GPIO 47 (gpio2.15): held high via gpio-hog below.
+	 *   - LE_LATCH = GPIO 48 (gpio3.0):  ex_gpio drives wire 1 while shifting,
+	 *     0 after -> ACTIVE_LOW matches zxsr_shift's logical 0->1.
+	 *   - LED_DATA = GPIO 49 (gpio3.1):  ACTIVE_HIGH (wire inverted in driver).
+	 *   - LED_CLK  = GPIO 50 (gpio3.2):  ACTIVE_HIGH (rising-edge shift).
+	 *   - OE_LATCH = GPIO 51 (gpio3.3):  ex_gpio drives wire 0 while shifting,
+	 *     1 after -> ACTIVE_LOW matches zxsr_shift's logical 1->0.
+	 * Verify LED_POWER polarity and latch/OE sequencing on live hardware
+	 * (ex_gpio raises OE before dropping LE; zxsr_shift latches before OE).
+	 * Pins 47..51 (p3-4..p3-8) do not collide with &spifc (52..57).
+	 */
+	panel_leds: panel-leds {
+		compatible = "zte,zx279133-led-sr";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		data-gpios = <&gpio3 1 GPIO_ACTIVE_HIGH>;
+		clock-gpios = <&gpio3 2 GPIO_ACTIVE_HIGH>;
+		latch-gpios = <&gpio3 0 GPIO_ACTIVE_LOW>;
+		output-enable-gpios = <&gpio3 3 GPIO_ACTIVE_LOW>;
+		num-leds = <16>;
+
+		led@0 {
+			reg = <0>;
+			label = "red:olt";
+		};
+
+		led@1 {
+			reg = <1>;
+			label = "green:olt";
+		};
+
+		/* reg = <2> is LED_RESERVE (GPIO 98) */
+
+		led@3 {
+			reg = <3>;
+			label = "green:wps";
+		};
+
+		led@4 {
+			reg = <4>;
+			label = "green:zigbee";
+		};
+
+		led@5 {
+			reg = <5>;
+			label = "green:wlan";
+		};
+
+		led@6 {
+			reg = <6>;
+			label = "green:usb";
+			linux,default-trigger = "usbport";
+			trigger-sources = <&usb2_port1>;
+		};
+
+		led@7 {
+			reg = <7>;
+			label = "green:phone";
+		};
+
+		led@8 {
+			reg = <8>;
+			label = "green:lan4";
+		};
+
+		led@9 {
+			reg = <9>;
+			label = "green:lan3";
+		};
+
+		led@10 {
+			reg = <10>;
+			label = "green:lan2";
+		};
+
+		led@11 {
+			reg = <11>;
+			label = "green:lan1";
+		};
+
+		led@12 {
+			reg = <12>;
+			label = "green:net";
+		};
+
+		led@13 {
+			reg = <13>;
+			label = "red:los";
+		};
+
+		led@14 {
+			reg = <14>;
+			label = "green:pon";
+		};
+
+		led_power: led@15 {
+			reg = <15>;
+			label = "green:power";
+			default-state = "on";
+		};
+	};
+
+	keys {
+		compatible = "gpio-keys";
+
+		reset {
+			label = "reset";
+			linux,code = <KEY_RESTART>;
+			gpios = <&gpio1 10 GPIO_ACTIVE_LOW>;
+			debounce-interval = <60>;
+		};
+
+		wps {
+			label = "wps";
+			linux,code = <KEY_WPS_BUTTON>;
+			gpios = <&gpio4 5 GPIO_ACTIVE_LOW>;
+			debounce-interval = <60>;
+		};
+
+		wlan {
+			label = "wlan";
+			linux,code = <KEY_RFKILL>;
+			gpios = <&gpio4 4 GPIO_ACTIVE_LOW>;
+			debounce-interval = <60>;
+		};
+	};
+};
+
+&gpio2 {
+	/* Keep shift-register LED_RST (GPIO 47 = p3-4) deasserted high. */
+	led-sr-rst-hog {
+		gpio-hog;
+		gpios = <15 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "led-sr-rst";
+	};
+};
+
+&i2c0 {
+	status = "okay";
+};
+
+&usb2 {
+	status = "okay";
+};
+
+&usb3 {
+	/* OEM fdt@132SG disables usb3@15010000; only 15008000 (&usb2) is active. */
+	status = "disabled";
+};
+
+&mdio0 {
+	rtl8221b: ethernet-phy@1 {
+		compatible = "ethernet-phy-ieee802.3-c45";
+		reg = <0x1>;
+	};
+};
+
+&mdio1 {
+	status = "disabled";
+};
+
+&nppt {
+	label = "lan1";
+	phy-handle = <&rtl8221b>;
+};
+
+&direct_ge_ports {
+	port@1 {
+		label = "lan2";
+	};
+
+	port@2 {
+		label = "lan3";
+	};
+
+	port@3 {
+		label = "lan4";
+	};
+};
+
+&pon_port {
+	/*
+	 * Do NOT inherit pon_ben_pins (p2-3) from zx279132-xgpon-onu.dtsi:
+	 * OEM F7607P bspdriver.ko:pll_cfg_regs uses GPIO 28 (p2-3) as
+	 * BSP_PLL_RST_N for the external clock synthesizer at i2c0 0x7c, and
+	 * maps PON_BEN to GPIO 31 (p2-6 / gpio1.15). Verify on live hardware
+	 * before enabling burst-enable pinmux.
+	 */
+	/delete-property/ pinctrl-names;
+	/delete-property/ pinctrl-0;
+	txp-gpios = <&gpio2 2 GPIO_ACTIVE_LOW>;
+	opsd-gpios = <&gpio2 1 GPIO_ACTIVE_LOW>;
+	zte,pri-i2c = <&i2c0>;
+};
+
+&spifc {
+	spi-max-frequency = <104000000>;
+	status = "okay";
+
+	flash@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+		partitions-only;
+		spi-max-frequency = <104000000>;
+		spi-tx-bus-width = <1>;
+		spi-rx-bus-width = <1>;
+
+		/*
+		 * F7607P stock 2 MiB u-boot layout (-1 MiB vs G7615/HX5-FM1Pro).
+		 * Confirm exact offsets against `cat /proc/mtd` on the target unit
+		 * (CMCC ends at 0x10000000; CU/CT leave 1 MiB tail at 0x0ff00000).
+		 */
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "u-boot";
+				reg = <0x00000000 0x00200000>;
+				read-only;
+			};
+
+			partition@200000 {
+				label = "others";
+				reg = <0x00200000 0x00200000>;
+				read-only;
+			};
+
+			partition@400000 {
+				label = "parameter tags";
+				reg = <0x00400000 0x00200000>;
+				read-only;
+			};
+
+			partition@600000 {
+				label = "wlan";
+				reg = <0x00600000 0x00200000>;
+				read-only;
+			};
+
+			partition@800000 {
+				label = "usercfg";
+				reg = <0x00800000 0x00800000>;
+				read-only;
+			};
+
+			partition@1000000 {
+				label = "middle";
+				reg = <0x01000000 0x00600000>;
+				read-only;
+			};
+
+			partition@1600000 {
+				label = "kernel";
+				reg = <0x01600000 0x02800000>;
+			};
+
+			partition@3e00000 {
+				compatible = "linux,ubi";
+				label = "ubi";
+				reg = <0x03e00000 0x0c100000>;
+			};
+
+			partition@ff00000 {
+				label = "bbt_reserved";
+				reg = <0x0ff00000 0x00100000>;
+				read-only;
+			};
+		};
+	};
+};
+
+/*
+ * Stage 2 (WAV654 / wave600 Gen6B bringup):
+ * enable &msi0 and &pcie0, reserve woe_ddr_reserved only if WOE is wired,
+ * and assert FEM_5V_EN (gpio2.3 / GPIO 35) + WLAN_RESET (gpio1.9 / GPIO 25).
+ */
+&msi0 {
+	status = "disabled";
+};
+
+&pcie0 {
+	status = "disabled";
+};
+
+&msi1 {
+	status = "disabled";
+};
+
+&pcie1 {
+	status = "disabled";
+};
+
+&msi2 {
+	status = "disabled";
+};
+
+&pcie2 {
+	status = "disabled";
+};
